@@ -1,0 +1,117 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Blockchain Tx Signer & Sender</title>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.7.0/dist/ethers.umd.min.js"></script>
+  <style>
+      body { font-family: sans-serif; max-width: 600px; margin: 2rem auto; }
+      label { display: block; margin-top: 1rem; }
+      input, textarea { width: 100%; padding: 0.5rem; box-sizing: border-box; }
+      button { margin-top: 1rem; padding: 0.75rem 1.5rem; }
+      #output { margin-top: 1.5rem; white-space: pre-wrap; background: #f6f6f6; padding: 1rem; }
+      button:disabled { opacity: 0.5; }
+  </style>
+</head>
+<body>
+<h1>Sign & Send Transaction</h1>
+<div>
+  <label>
+    From Address
+    <input type="text" id="from" placeholder="0xYourFromAddress" required />
+  </label>
+  <label>
+    To Address
+    <input type="text" id="to" placeholder="0xRecipientAddress" required />
+  </label>
+  <label>
+    Private Key
+    <input type="password" id="privateKey" placeholder="0xYourPrivateKey" required />
+  </label>
+  <label>
+    Data (hex)
+    <textarea id="data" placeholder="0x..." rows="3"></textarea>
+  </label>
+  <label>
+    RPC URL
+    <input type="text" id="rpcUrl" placeholder="https://mainnet.infura.io/v3/…" required />
+  </label>
+
+  <button id="signBtn">Sign Transaction</button>
+  <button id="sendBtn" disabled>Send Transaction</button>
+</div>
+
+<div id="output"></div>
+
+<script>
+  const signBtn = document.getElementById('signBtn');
+  const sendBtn = document.getElementById('sendBtn');
+  const output = document.getElementById('output');
+
+  let signedTx = null;
+  let provider, wallet;
+
+  signBtn.addEventListener('click', async () => {
+    output.textContent = 'Preparing to sign…';
+    signedTx = null;
+    sendBtn.disabled = true;
+
+    try {
+      const from     = document.getElementById('from').value.trim();
+      const to       = document.getElementById('to').value.trim();
+      const key      = document.getElementById('privateKey').value.trim();
+      const data     = document.getElementById('data').value.trim() || '0x';
+      const rpcUrl   = document.getElementById('rpcUrl').value.trim();
+
+      // Setup provider & wallet
+      provider = new ethers.JsonRpcProvider(rpcUrl);
+      wallet   = new ethers.Wallet(key, provider);
+
+      // Verify from matches private key
+      if (from.toLowerCase() !== wallet.address.toLowerCase()) {
+        throw new Error('The "From" address does not match the private key.');
+      }
+
+      // Build minimal tx object
+      const tx = { to, data, value: '0x0' };
+
+      output.textContent = 'Populating transaction (nonce, gas, etc.)…';
+      const populated = await wallet.populateTransaction(tx);
+
+      output.textContent = 'Signing transaction…';
+      signedTx = await wallet.signTransaction(populated);
+
+      output.textContent =
+        `✅ Transaction signed!\n\n` +
+        `Raw Signed Tx:\n${signedTx}\n\n` +
+        `You can now click “Send Transaction”.`;
+
+      sendBtn.disabled = false;
+    } catch (err) {
+      output.textContent = `Error: ${err.message || err}`;
+    }
+  });
+
+  sendBtn.addEventListener('click', async () => {
+    if (!signedTx) {
+      output.textContent = 'No signed transaction available. Please sign first.';
+      return;
+    }
+
+    output.textContent = 'Broadcasting transaction…';
+    try {
+      const txResponse = await provider.sendTransaction(signedTx);
+      output.textContent =
+        `📤 Transaction broadcasted!\n\n` +
+        `Hash: ${txResponse.hash}\n` +
+        `Waiting for confirmation…`;
+
+      const receipt = await txResponse.wait();
+      output.textContent += `\n\n✅ Confirmed in block ${receipt.blockNumber}`;
+    } catch (err) {
+      output.textContent = `Error sending transaction: ${err.message || err}`;
+    }
+  });
+</script>
+</body>
+</html>
